@@ -1,0 +1,8 @@
+/images/
+/data/
+/wallpaper-daily
+*.exe
+.env
+*.log
+/output/
+.DS_Store

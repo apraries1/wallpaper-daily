@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>每日壁纸</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+  <symbol id="mountains" viewBox="0 0 480 150">
+    <circle fill="#f7cd80" cx="349" cy="65" r="34"/>
+    <path fill="#c9ded2" d="M0 98Q48 66 99 72T170 67Q193 74 250 42T371 80Q412 120 480 36V150H0Z"/>
+    <path fill="#95beae" d="M0 135Q40 121 109 74T244 88Q322 117 379 77T480 60V150H0Z"/>
+    <path fill="#538f7b" d="M0 31Q55 30 118 73T222 96Q280 88 340 119T480 93V150H0Z"/>
+    <path fill="#225d50" d="M0 83Q60 120 113 108T215 122Q251 144 345 109T480 82V150H0Z"/>
+    <path fill="none" stroke="#396357" stroke-width="2" stroke-linecap="round" d="M97 26q7 0 10 6 2-7 9-9m7-8q5-2 9 2 2-5 6-5m-5 27q4-1 7 3 1-6 6-6"/>
+  </symbol>
+  <symbol id="swap" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4M4 17h3c4 0 5-10 10-10h3M4 7h3q1 0 2 1m5 8q1 1 3 1h3m-4-4 4 4-4 4"/></symbol>
+  <symbol id="link" viewBox="0 0 24 24"><path d="m9 15 6-6m-4-2 2-2a4.5 4.5 0 0 1 6 6l-3 3m-3 3-2 2a4.5 4.5 0 0 1-6-6l3-3"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+</svg>
+<section id="signin" hidden>
+  <form id="login" class="card">
+    <img src="/icon.svg" alt="" width="48" height="48">
+    <h1>每日壁纸</h1>
+    <p>登录后管理原图与轮播</p>
+    <label for="password">管理密码</label>
+    <input type="password" id="password" autocomplete="current-password" required placeholder="请输入管理密码">
+    <button class="primary">登录</button>
+    <svg class="land" aria-hidden="true"><use href="#mountains"/></svg>
+  </form>
+</section>
+<div id="app" hidden>
+  <header><div class="wrap top">
+    <a href="#today" class="brand"><img src="/icon.svg" width="36" height="36" alt="">每日壁纸</a>
+    <nav aria-label="管理菜单">
+      <a href="#today">今日</a><a href="#gallery">图库</a><a href="#history">记录</a><a href="#settings">设置</a>
+    </nav>
+    <button id="logout" class="plain">退出登录</button>
+  </div></header>
+  <main class="wrap">
+    <div class="heading"><h1 id="title"></h1><span id="date"></span></div>
+    <section id="today" hidden>
+      <article class="card feature">
+        <button id="stage" aria-label="查看完整原图"><img id="hero" alt="今日壁纸"><svg class="icon"><use href="#expand"/></svg></button>
+        <div id="empty" hidden><h2>还没有可用的壁纸</h2><p>把图片放入挂载目录，或前往图库上传原图。</p><a class="btn primary" href="#gallery">打开图库</a></div>
+        <div class="caption"><div><strong id="filename"></strong><small id="dimensions"></small></div>
+          <a class="btn" id="downloadLink" download><svg class="icon"><use href="#download"/></svg>下载原图</a>
+        </div>
+      </article>
+      <aside class="card">
+        <div class="body">
+          <div class="row"><h2>轮播进度</h2><span class="pill" id="round"></span></div>
+          <div class="score"><strong id="seen"></strong><span id="total"></span></div>
+          <progress id="meter" max="1" value="0" aria-label="本轮已展示"></progress>
+          <p id="left"></p>
+          <div class="timing"><span>下次切换</span><strong id="nextTime"></strong></div>
+          <button id="advance" class="primary"><svg class="icon"><use href="#swap"/></svg>换一张</button>
+          <button id="copy"><svg class="icon"><use href="#link"/></svg>复制每日原图链接</button>
+        </div>
+        <svg class="land" aria-hidden="true"><use href="#mountains"/></svg>
+      </aside>
+    </section>
+    <section id="gallery" hidden>
+      <div class="tools">
+        <input type="search" id="search" placeholder="搜索文件名或目录" aria-label="搜索图库">
+        <select id="filter" aria-label="筛选"><option value="all">全部原图</option><option value="fresh">本轮未展示</option><option value="out">已排除</option><option value="uploaded">后台上传</option></select>
+        <button id="refresh">刷新目录</button>
+        <button id="upload" class="primary">＋ 上传原图</button>
+        <input hidden type="file" multiple id="picker" accept=".png,.jpg,.jpeg,.avif,.webp,.gif,.bmp">
+      </div>
+      <p id="galleryCount"></p>
+      <div id="items" class="card list"></div>
+      <div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="more">下一页</button></div>
+    </section>
+    <section id="history" hidden><p>最近 50 次切换，按服务端时区显示。</p><div id="records" class="card list"></div></section>
+    <section id="settings" hidden>
+      <form id="schedule" class="card body">
+        <h2>自动切换</h2>
+        <p id="timezone"></p>
+        <label for="days">间隔天数</label><input type="number" min="1" max="365" required id="days">
+        <label for="at">切换时间</label><input type="time" required id="at">
+        <button class="primary">保存时间</button>
+      </form>
+      <article class="card body">
+        <h2>原图链接</h2><p>含只读取图密钥。持有链接的人可以读取每天的原图，请妥善保管。</p>
+        <button id="legacy">复制 PHP 兼容链接</button>
+        <hr><h2>重新开始一轮</h2>
+        <p>保留当前壁纸，清空本轮其余展示记录。已排除的原图仍会跳过。</p>
+        <button id="reset">重置本轮进度</button>
+      </article>
+    </section>
+  </main>
+</div>
+<dialog id="viewer"><img id="full" alt="原图预览"><div class="row"><strong id="fullName"></strong><button id="close">关闭</button></div></dialog>
+<dialog id="manual"><h2>复制取图链接</h2><p>请手动复制下方链接，注意保密。</p><input readonly id="address" aria-label="取图链接"><button id="done">关闭</button></dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

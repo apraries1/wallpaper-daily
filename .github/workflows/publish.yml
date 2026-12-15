@@ -1,0 +1,75 @@
+name: Test and publish wallpaper-daily
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: wallpaper-daily-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'apraries1/wallpaper-daily' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      IMAGE: ghcr.io/apraries1/wallpaper-daily
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Run tests with the race detector
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src golang:1.27-bookworm sh -ec 'go vet ./... && go test -race -v ./...'
+          node --check web/app.js
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Test read-only originals and persistent state in Compose
+        run: |
+          set -euo pipefail
+          export WALLPAPER_DIR="$RUNNER_TEMP/wallpapers" ADMIN_PASSWORD="$(openssl rand -hex 20)"
+          mkdir -p "$WALLPAPER_DIR"
+          echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHDsAAAAASUVORK5CYII= | base64 -d > "$WALLPAPER_DIR/one.png"
+          docker build -t "$IMAGE:latest" .
+          docker compose up -d --pull never
+          trap 'docker compose logs; docker compose down -v' EXIT
+          base=http://127.0.0.1:18311
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 "$base/api/health"
+          curl -fsS -c "$RUNNER_TEMP/jar" -H 'X-Wallpaper: 1' -d "{\"password\":\"$ADMIN_PASSWORD\"}" "$base/api/login"
+          key=$(curl -fsS -b "$RUNNER_TEMP/jar" "$base/api/manage" | jq -er .key)
+          docker compose up -d --force-recreate --pull never
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 "$base/index.php?key=$key" | cmp - "$WALLPAPER_DIR/one.png"
+          test "$(ls -A "$WALLPAPER_DIR")" = one.png
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and publish
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Verify both image manifests
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw > "$RUNNER_TEMP/index.json"
+          for arch in amd64 arm64; do
+            jq -e --arg arch "$arch" 'any(.manifests[].platform; .os=="linux" and .architecture==$arch)' "$RUNNER_TEMP/index.json"
+          done
+          echo "$IMAGE@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
