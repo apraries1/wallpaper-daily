@@ -22,6 +22,7 @@
   <symbol id="link" viewBox="0 0 24 24"><path d="m9 15 6-6m-4-2 2-2a4.5 4.5 0 0 1 6 6l-3 3m-3 3-2 2a4.5 4.5 0 0 1-6-6l3-3"/></symbol>
   <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
   <symbol id="expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+  <symbol id="bin" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></symbol>
 </svg>
 <section id="signin" hidden>
   <form id="login" class="card">
@@ -60,6 +61,12 @@
           <p id="left"></p>
           <div class="timing"><span>下次切换</span><strong id="nextTime"></strong></div>
           <button id="advance" class="primary"><svg class="icon"><use href="#swap"/></svg>换一张</button>
+          <div id="previous" class="row" hidden>
+            <button id="previewPrevious" class="name"><small>上一张 · 点击预览</small><strong id="previousName"></strong></button>
+            <button id="removePrevious" class="danger"><svg class="icon"><use href="#bin"/></svg>移除上一张</button>
+            <span id="removedNote" hidden>上一张已移除</span>
+            <button id="undoPrevious" hidden>撤销移除</button>
+          </div>
           <button id="copy"><svg class="icon"><use href="#link"/></svg>复制每日原图链接</button>
         </div>
         <svg class="land" aria-hidden="true"><use href="#mountains"/></svg>
@@ -68,7 +75,7 @@
     <section id="gallery" hidden>
       <div class="tools">
         <input type="search" id="search" placeholder="搜索文件名或目录" aria-label="搜索图库">
-        <select id="filter" aria-label="筛选"><option value="all">全部原图</option><option value="fresh">本轮未展示</option><option value="out">已排除</option><option value="uploaded">后台上传</option></select>
+        <select id="filter" aria-label="筛选"><option value="all">参与轮播</option><option value="fresh">本轮未展示</option><option value="out">已移除</option><option value="uploaded">后台上传</option></select>
         <button id="refresh">刷新目录</button>
         <button id="upload" class="primary">＋ 上传原图</button>
         <input hidden type="file" multiple id="picker" accept=".png,.jpg,.jpeg,.avif,.webp,.gif,.bmp">
@@ -90,13 +97,20 @@
         <h2>原图链接</h2><p>含只读取图密钥。持有链接的人可以读取每天的原图，请妥善保管。</p>
         <button id="legacy">复制 PHP 兼容链接</button>
         <hr><h2>重新开始一轮</h2>
-        <p>保留当前壁纸，清空本轮其余展示记录。已排除的原图仍会跳过。</p>
+        <p>保留当前壁纸，清空本轮其余展示记录。已移除的原图仍会跳过。</p>
         <button id="reset">重置本轮进度</button>
       </article>
     </section>
   </main>
 </div>
 <dialog id="viewer"><img id="full" alt="原图预览"><div class="row"><strong id="fullName"></strong><button id="close">关闭</button></div></dialog>
+<dialog id="removeDialog" aria-labelledby="removeTitle" aria-describedby="removeName removeEffect removeHint">
+  <h2 id="removeTitle"></h2>
+  <p id="removeName"></p>
+  <p id="removeEffect"></p>
+  <p id="removeHint">原图保留在服务器上，可在「图库 → 已移除」中恢复。</p>
+  <div class="row"><button id="cancelRemove">取消</button><button id="confirmRemove" class="danger">确认移除</button></div>
+</dialog>
 <dialog id="manual"><h2>复制取图链接</h2><p>请手动复制下方链接，注意保密。</p><input readonly id="address" aria-label="取图链接"><button id="done">关闭</button></dialog>
 <div id="toast" role="status" hidden></div>
 </body>

@@ -58,7 +58,14 @@ progress::-moz-progress-bar {background:var(--green)}
 aside p,.timing,.list,.tools,.pager {font-size:14px}
 .timing {border-top:1px solid var(--line); margin-top:24px; padding:20px 0 10px}
 .timing span {color:var(--dim)}
-aside button,form button {width:100%;margin-top:12px}
+aside .body>button,form button {width:100%;margin-top:12px}
+#previous {margin-top:12px;gap:8px;font-size:14px}
+#previewPrevious {flex:1}
+#previous .icon {width:16px;height:16px}
+#removePrevious,#undoPrevious {padding:9px 11px;font-size:13px;gap:5px}
+.danger {color:#a33d2d;border-color:#eccbc2;background:#fffaf8}
+button.danger:not(:disabled):hover {border-color:#dc9e90;background:#fceae6}
+#removedNote {color:var(--dim)}
 #empty {margin:auto; padding:50px 20px; text-align:center}
 #empty p {margin:10px 0 24px}
 .tools input {flex:1}
@@ -86,8 +93,13 @@ dialog::backdrop {background:#10211ed1}
 dialog .row {margin-top:12px}
 #manual {width:min(430px,92vw);padding:24px}
 #manual input {margin:16px 0}
-#toast {position:fixed;bottom:5vh;left:50%;transform:translateX(-50%);border-radius:12px;padding:12px 22px;background:#12372f;color:white;max-width:92vw;width:max-content;box-shadow:0 4px 22px #0002}
+#removeDialog {width:min(420px,92vw);padding:24px}
+#removeName {color:var(--ink);background:var(--bg);border-radius:9px;padding:10px 12px;margin:14px 0;overflow-wrap:anywhere}
+#removeHint {margin:6px 0 20px;font-size:14px}
+#removeDialog .row {justify-content:flex-end}
+#toast {position:fixed;bottom:5vh;left:50%;transform:translateX(-50%);border-radius:12px;padding:12px 22px;background:#12372f;color:white;max-width:92vw;width:max-content;box-shadow:0 4px 22px #0002;pointer-events:none}
 @media(max-width:900px){
+  #toast {top:12px;bottom:auto}
   #today {grid-template-columns:1fr;gap:16px}
   aside .land {display:none}
   aside .body {padding:22px}

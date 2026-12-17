@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -87,6 +88,87 @@ func TestOriginalAccessAndActions(t *testing.T) {
 	}
 	c.send("POST", "/api/logout", "", 200)
 	c.send("GET", "/api/manage", "", 401)
+}
+
+func TestRemovePreviousAndRestore(t *testing.T) {
+	l, clock := fixture(t, 4)
+	c := testClient(t, l)
+	c.login()
+	previous := l.files[l.state.Current]
+	file := filepath.Join(l.originals.Name(), previous.Name)
+	original, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.send("POST", "/api/daily/next", "", 200)
+	var view struct{ State state }
+	if err := json.Unmarshal(c.send("GET", "/api/manage", "", 200).Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	s := view.State
+	if len(s.History) != 2 || s.History[1].Picture.ID != previous.ID || s.Current == previous.ID {
+		t.Fatal("wrong previous image in the dashboard")
+	}
+	cmd := fmt.Sprintf(`{"id":%q,"revision":%d}`, previous.ID, s.Revision)
+	guest := testClient(t, l)
+	url := "/api/daily/image?key=" + l.state.Key
+	before := guest.send("GET", url, "", 200).Body.Bytes()
+	guest.send("POST", "/api/manage/exclude?key="+l.state.Key, cmd, 401)
+	c.send("POST", "/api/manage/exclude", cmd, 200)
+	if !l.state.Excluded[previous.ID] || l.state.Current != s.Current || !l.state.Next.Equal(s.Next) ||
+		len(l.state.History) != len(s.History) || !bytes.Equal(before, guest.send("GET", url, "", 200).Body.Bytes()) {
+		t.Fatal("removing the previous image changed the current wallpaper or its schedule")
+	}
+	if disk, err := os.ReadFile(file); err != nil || !bytes.Equal(original, disk) {
+		t.Fatal("original was modified or deleted")
+	}
+
+	// Reload from disk, rebuild the directory list and advance across multiple rounds.
+	reopened, err := openLibrary(l.originals.Name(), l.data, l.tz.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.close()
+	reopened.now = l.now
+	c = testClient(t, reopened)
+	c.login()
+	c.send("GET", "/api/manage?refresh=1", "", 200)
+	c.send("POST", "/api/manage/reset", "{}", 200)
+	id := fmt.Sprintf(`{"id":%q}`, previous.ID)
+	c.send("POST", "/api/manage/select", id, 409)
+	for i := range 9 {
+		if i%2 == 0 {
+			*clock = reopened.state.Next
+			c.send("GET", "/api/daily", "", 200)
+		} else {
+			c.send("POST", "/api/daily/next", "", 200)
+		}
+		if reopened.state.Current == previous.ID || !reopened.state.Excluded[previous.ID] {
+			t.Fatal("removed wallpaper reappeared")
+		}
+	}
+	if reopened.state.Round < 4 {
+		t.Fatal("did not exercise later rounds")
+	}
+	c.send("POST", "/api/manage/restore", id, 200)
+	c.send("POST", "/api/manage/select", id, 200)
+	if reopened.state.Current != previous.ID {
+		t.Fatal("restored wallpaper was not selectable")
+	}
+}
+
+func TestStaleRemovalAcrossMidnight(t *testing.T) {
+	l, clock := fixture(t, 2)
+	c := testClient(t, l)
+	c.login()
+	first := l.state.Current
+	c.send("POST", "/api/daily/next", "", 200)
+	cmd := fmt.Sprintf(`{"id":%q,"revision":%d}`, first, l.state.Revision)
+	*clock = l.state.Next // With only two files, the previous one is now current again.
+	c.send("POST", "/api/manage/exclude", cmd, 409)
+	if l.state.Current != first || len(l.state.Excluded) != 0 || len(l.state.History) != 3 {
+		t.Fatal("stale confirmation affected the new day")
+	}
 }
 
 func TestUploadConfinedAndRecoverable(t *testing.T) {

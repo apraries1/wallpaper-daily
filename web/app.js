@@ -12,6 +12,7 @@ function message(text) {
 }
 function signIn() {
   clearTimeout(timer);
+  $('removeDialog').close();
   data = state = current = null;
   files = [];
   $('app').hidden = true;
@@ -98,6 +99,7 @@ function today() {
   $('nextTime').textContent = clock(state.next);
   $('filename').textContent = current?.name || '';
   $('nextTime').title = data.zone;
+  previousCard();
   if (!current) { $('dimensions').textContent = ''; $('hero').removeAttribute('src'); return; }
   const url = imageURL(current.id);
   $('downloadLink').href = url + '?download=1';
@@ -106,6 +108,42 @@ function today() {
     $('hero').src = url;
   }
 }
+function previousCard() {
+  // History is newest first. Never substitute an older file if the last one is gone.
+  const lastID = state.history?.[1]?.picture.id;
+  const previous = current && lastID && lastID !== current.id && files.find(f => f.id === lastID);
+  $('previous').hidden = !previous;
+  if (!previous) return;
+  const removed = !!state.excluded[previous.id];
+  $('previewPrevious').hidden = $('removePrevious').hidden = removed;
+  $('removedNote').hidden = $('undoPrevious').hidden = !removed;
+  $('previousName').textContent = previous.name;
+  $('previewPrevious').title = previous.name;
+  $('previewPrevious').onclick = () => preview(previous);
+  $('removePrevious').onclick = () => askRemove(previous,'移除上一张壁纸？');
+  $('undoPrevious').onclick = () => change('restore',{id:previous.id});
+}
+function askRemove(f, title = '从图库中移除这张壁纸？') {
+  const revision = state.revision;
+  const dialog = $('removeDialog');
+  $('removeTitle').textContent = title;
+  $('removeName').textContent = (f.uploaded ? '后台上传 / ' : '只读目录 / ') + f.name;
+  let effect = '当前壁纸不变。';
+  if (current?.id === f.id) {
+    effect = files.some(other => other.id !== f.id && !state.excluded[other.id])
+      ? '当前壁纸会立即更换。' : '这是最后一张可用壁纸，移除后 NAS 将暂时无法取图。';
+  }
+  $('removeEffect').textContent = effect + '以后每轮都会跳过这张图。';
+  $('toast').hidden = true;
+  $('confirmRemove').onclick = () => {
+    if (busy) return;
+    dialog.close();
+    // Use the revision the user reviewed, even if another tab or midnight changed the wallpaper.
+    change('exclude',{id:f.id},revision);
+  };
+  dialog.showModal();
+}
+$('cancelRemove').onclick = () => $('removeDialog').close();
 $('hero').onload = () => {
   const img = $('hero');
   $('dimensions').textContent = img.naturalWidth + ' × ' + img.naturalHeight + '  ·  原图';
@@ -134,9 +172,13 @@ function details(f, subtitle) {
 function gallery() {
   const query = $('search').value.toLowerCase().trim();
   const filter = $('filter').value;
-  const found = files.filter(f => f.name.toLowerCase().includes(query) && ({
-    all:true, fresh:!state.seen[f.id] && !state.excluded[f.id], out:state.excluded[f.id], uploaded:f.uploaded
-  })[filter]);
+  const found = files.filter(f => {
+    if (!f.name.toLowerCase().includes(query)) return false;
+    if (filter === 'out') return state.excluded[f.id];
+    if (state.excluded[f.id]) return false;
+    if (filter === 'fresh') return !state.seen[f.id];
+    return filter !== 'uploaded' || f.uploaded;
+  });
   const pages = Math.max(1, Math.ceil(found.length/perPage));
   page = Math.min(page,pages);
   $('page').textContent = page + ' / ' + pages;
@@ -148,35 +190,46 @@ function gallery() {
     const row = node('div','row');
     const out = state.excluded[f.id];
     const seen = state.seen[f.id];
-    const status = out ? '已排除' : state.current === f.id ? '当前' : seen ? '已展示' : '未展示';
+    const status = out ? '已移除' : state.current === f.id ? '当前' : seen ? '已展示' : '未展示';
     const actions = node('div','actions');
-    function add(label, action, confirmText) {
-      const button = node('button','',label);
-      button.onclick = () => {
-        if (!confirmText || confirm(confirmText)) change(action,{id:f.id});
-      };
-      actions.append(button);
-    }
-    if (!out && !seen) add('设为今日','select');
-    add(out?'恢复':'排除',out?'restore':'exclude',state.current === f.id?'排除后会更换当前壁纸，继续吗？':'');
-    if (f.uploaded) add('移至回收站','trash','将这张上传的原图移到数据卷回收站？');
+    if (!out && !seen) actions.append(actionButton('设为今日',() => change('select',{id:f.id})));
+    actions.append(out ? actionButton('恢复',() => change('restore',{id:f.id})) : removeButton(f));
+    if (f.uploaded) actions.append(actionButton('移至回收站',() => {
+      if (confirm('将这张上传的原图移到数据卷回收站？')) change('trash',{id:f.id});
+    }));
     row.append(details(f,f.uploaded?'后台上传':'只读目录'),node('span','pill',status),actions);
     $('items').append(row);
   }
+}
+function actionButton(label, onClick, cls = '') {
+  const button = node('button',cls,label);
+  button.onclick = onClick;
+  return button;
+}
+function removeButton(f) {
+  return actionButton('移除',() => askRemove(f),'danger');
 }
 function historyList() {
   $('records').replaceChildren();
   for (const entry of state.history || []) {
     const row = node('div','row');
-    row.append(details(entry.picture,clock(entry.when)),node('span','pill',entry.reason));
+    const f = entry.picture;
+    row.append(details(f,clock(entry.when)),node('span','pill',entry.reason));
+    if (state.excluded[f.id]) row.append(node('small','','已移除'));
+    else if (f.id !== state.current && files.some(item => item.id === f.id)) {
+      const actions = node('div','actions');
+      actions.append(removeButton(f));
+      row.append(actions);
+    }
     $('records').append(row);
   }
 }
-function change(action,payload={}) {
+function change(action,payload={},revision=state.revision) {
   act(async () => {
-    await request(action === 'next' ? '/api/daily/next' : '/api/manage/'+action, {...payload,revision:state.revision});
+    await request(action === 'next' ? '/api/daily/next' : '/api/manage/'+action, {...payload,revision});
     await load();
-    message(({schedule:'切换时间已保存',reset:'已开始新一轮',next:'今日壁纸已更换',select:'已设为今日壁纸'})[action] || '图库已更新');
+    message(({schedule:'切换时间已保存',reset:'已开始新一轮',next:'今日壁纸已更换',select:'已设为今日壁纸',
+      exclude:'已移除，以后不再轮播',restore:'已恢复到图库'})[action] || '图库已更新');
   });
 }
 async function copy(path) {
