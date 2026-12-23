@@ -76,11 +76,11 @@ func TestOriginalAccessAndActions(t *testing.T) {
 		t.Fatal("manual change lost schedule or consumed twice")
 	}
 	target := fmt.Sprintf(`{"id":%q}`, first.ID)
-	c.send("POST", "/api/manage/select", target, 409)
 	c.send("POST", "/api/manage/trash", target, 403)
 	c.send("POST", "/api/manage/exclude", target, 200)
-	c.send("POST", "/api/manage/restore", target, 200)
 	c.send("POST", "/api/manage/select", target, 409)
+	c.send("POST", "/api/manage/restore", target, 200)
+	c.send("POST", "/api/manage/select", target, 200)
 	c.send("POST", "/api/manage/schedule", `{"at":"22:61","days":1}`, 400)
 	c.send("POST", "/api/manage/schedule", `{"at":"05:15","days":2}`, 200)
 	if l.state.Next.Hour() != 5 || l.state.Next.Minute() != 15 {
@@ -88,6 +88,105 @@ func TestOriginalAccessAndActions(t *testing.T) {
 	}
 	c.send("POST", "/api/logout", "", 200)
 	c.send("GET", "/api/manage", "", 401)
+}
+
+func TestReplayPreviousWallpaper(t *testing.T) {
+	l, clock := fixture(t, 4)
+	first := l.state.Current
+	c := testClient(t, l)
+	c.login()
+	guest := testClient(t, l)
+	url := "/api/daily/image?key=" + l.state.Key
+	original := guest.send("GET", url, "", 200).Body.Bytes()
+	c.send("POST", "/api/daily/next", "", 200)
+	second, next := l.state.Current, l.state.Next
+	cmd := fmt.Sprintf(`{"id":%q,"revision":%d}`, first, l.state.Revision)
+	guest.send("POST", "/api/manage/select?key="+l.state.Key, cmd, 401)
+	c.send("POST", "/api/manage/select", cmd, 200)
+	if l.state.Current != first || l.state.Round != 1 || !l.state.Next.Equal(next) ||
+		len(l.state.Seen) != 2 || !l.state.Seen[first] || !l.state.Seen[second] {
+		t.Fatal("replay changed progress or the next scheduled switch")
+	}
+	if len(l.state.History) != 3 || l.state.History[0].Reason != "再次选用" ||
+		l.state.History[0].Picture.ID != first || l.state.History[1].Picture.ID != second {
+		t.Fatal("incorrect replay history")
+	}
+	if !bytes.Equal(original, guest.send("GET", url, "", 200).Body.Bytes()) {
+		t.Fatal("fixed image URL did not return the selected original")
+	}
+	c.send("POST", "/api/manage/select", cmd, 409)
+	c.send("POST", "/api/manage/select", fmt.Sprintf(`{"id":%q}`, first), 409)
+	if len(l.state.History) != 3 {
+		t.Fatal("duplicate request added a history entry")
+	}
+
+	reopened, err := openLibrary(l.originals.Name(), l.data, l.tz.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.close()
+	reopened.now = l.now
+	syncNow(t, reopened)
+	if reopened.state.Current != first || !reopened.state.Next.Equal(next) {
+		t.Fatal("restart lost the replay")
+	}
+	*clock = next
+	syncNow(t, reopened)
+	third := reopened.state.Current
+	if third == first || third == second || len(reopened.state.Seen) != 3 {
+		t.Fatal("midnight repeated a seen image")
+	}
+	c = testClient(t, reopened)
+	c.login()
+	c.send("POST", "/api/daily/next", "", 200)
+	last := reopened.state.Current
+	if last == first || last == second || last == third || reopened.state.Round != 1 {
+		t.Fatal("manual advance skipped the last unseen file")
+	}
+	c.send("POST", "/api/manage/select", fmt.Sprintf(`{"id":%q}`, second), 200)
+	if reopened.state.Round != 1 || len(reopened.state.Seen) != 4 {
+		t.Fatal("replaying a completed round reset it early")
+	}
+	*clock = reopened.state.Next
+	syncNow(t, reopened)
+	if reopened.state.Round != 2 || reopened.state.Current == second {
+		t.Fatal("next round did not start correctly after replay")
+	}
+}
+
+func TestReplayBeyondHistoryAndStaleSelection(t *testing.T) {
+	l, clock := fixture(t, 52)
+	c := testClient(t, l)
+	c.login()
+	first := l.state.Current
+	for range 50 {
+		if err := l.draw(&l.state, *clock, "手动切换"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, entry := range l.state.History {
+		if entry.Picture.ID == first {
+			t.Fatal("test needs a file outside the history window")
+		}
+	}
+	c.send("POST", "/api/manage/select", fmt.Sprintf(`{"id":%q}`, first), 200)
+	if l.state.Current != first || len(l.state.Seen) != 51 {
+		t.Fatal("replay incorrectly depended on recent history")
+	}
+	stale := fmt.Sprintf(`{"id":%q,"revision":%d}`, l.state.History[1].Picture.ID, l.state.Revision)
+	*clock = l.state.Next
+	c.send("POST", "/api/manage/select", stale, 409)
+	if l.state.History[0].Reason != "定时切换" || len(l.state.Seen) != 52 {
+		t.Fatal("stale selection replaced the next day's image")
+	}
+	cur := l.state.Current
+	if err := os.Remove(filepath.Join(l.originals.Name(), l.files[first].Name)); err != nil {
+		t.Fatal(err)
+	}
+	c.send("POST", "/api/manage/select", fmt.Sprintf(`{"id":%q}`, first), 409)
+	if l.state.Current != cur {
+		t.Fatal("selection of a missing image changed the current wallpaper")
+	}
 }
 
 func TestRemovePreviousAndRestore(t *testing.T) {

@@ -130,9 +130,14 @@ func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	assets, _ := fs.Sub(web, "web")
 	static := http.FileServerFS(assets)
-	for _, route := range []string{"GET /{$}", "GET /app.js", "GET /style.css", "GET /icon.svg"} {
+	for _, route := range []string{"GET /{$}", "GET /app.js", "GET /style.css"} {
 		mux.Handle(route, static)
 	}
+	mux.HandleFunc("GET /icon.svg", func(w http.ResponseWriter, r *http.Request) {
+		// Some hosts associate .svg with image/svg, which browsers cannot render.
+		w.Header().Set("Content-Type", "image/svg+xml")
+		static.ServeHTTP(w, r)
+	})
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) { reply(w, 200, object{"ok": true}) })
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
@@ -297,8 +302,16 @@ func (s *server) change(w http.ResponseWriter, r *http.Request) {
 		}
 		st.Round++
 	case "select":
-		if !ok || st.Excluded[p.ID] || st.Seen[p.ID] {
-			fail(w, 409, "只能指定本轮尚未展示的原图")
+		if !ok {
+			fail(w, 409, "原图已不在图库中，请重新选择")
+			return
+		}
+		if st.Excluded[p.ID] {
+			fail(w, 409, "这张图已移除，请先在图库中恢复")
+			return
+		}
+		if st.Current == p.ID {
+			fail(w, 409, "这张图已经是今日壁纸")
 			return
 		}
 		f, e := l.open(p)
@@ -307,7 +320,12 @@ func (s *server) change(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.Close()
-		st.selectImage(now, p, "手动指定")
+		// Manual replays keep the current round, its seen set and its deadline.
+		reason := "手动指定"
+		if st.Seen[p.ID] {
+			reason = "再次选用"
+		}
+		st.selectImage(now, p, reason)
 	case "exclude", "restore", "trash":
 		if !ok {
 			fail(w, 404, "文件不存在")

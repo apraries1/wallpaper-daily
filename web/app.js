@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const titles = { today:'今日壁纸', gallery:'我的图库', history:'轮播记录', settings:'轮播设置' };
 const perPage = 16;
-let data, state, files, current, page = 1, timer, toastTimer, busy = false;
+let data, state, files, current, fileIDs, page = 1, timer, toastTimer, busy = false;
 const imageURL = id => '/api/file/' + id;
 function message(text) {
   $('toast').textContent = text;
@@ -13,6 +13,7 @@ function message(text) {
 function signIn() {
   clearTimeout(timer);
   $('removeDialog').close();
+  $('viewer').close();
   data = state = current = null;
   files = [];
   $('app').hidden = true;
@@ -39,9 +40,10 @@ async function act(fn) {
   catch (error) { message(error.message); }
   finally { busy = false; }
 }
-function clock(value) {
+function clock(value, includeYear = false) {
   return new Intl.DateTimeFormat('zh-CN', {
-    timeZone:data.zone, month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+    timeZone:data.zone, year:includeYear ? 'numeric' : undefined, month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', hourCycle:'h23'
   }).format(new Date(value));
 }
 async function load(force = false) {
@@ -49,6 +51,7 @@ async function load(force = false) {
   data = result;
   state = data.state;
   files = data.files || [];
+  fileIDs = new Set(files.map(f => f.id));
   current = files.find(f => f.id === state.current);
   $('signin').hidden = true;
   $('app').hidden = false;
@@ -155,17 +158,55 @@ function node(tag, cls, value) {
   if (value !== undefined) el.textContent = value;
   return el;
 }
-function preview(f) {
-  $('full').src = imageURL(f.id);
-  $('fullName').textContent = f.name;
-  $('viewer').showModal();
+function canSelect(f) {
+  return fileIDs.has(f.id) && !state.excluded[f.id] && f.id !== state.current;
 }
-function details(f, subtitle) {
+function preview(f, list = [f]) {
+  const dialog = $('viewer');
+  const revision = state.revision;
+  const select = $('usePreview');
+  let index = list.indexOf(f);
+  function show() {
+    const item = list[index];
+    const img = $('full');
+    $('fullName').textContent = item.name;
+    $('fullName').title = item.name;
+    $('browse').hidden = list.length === 1;
+    $('position').textContent = (index + 1) + ' / ' + list.length;
+    $('previewBack').disabled = index === 0;
+    $('previewForward').disabled = index === list.length - 1;
+    select.hidden = !canSelect(item);
+    select.disabled = true;
+    select.onclick = () => {
+      if (busy) return;
+      dialog.close();
+      change('select',{id:item.id},revision);
+    };
+    let info = state.seen[item.id] ? '再次选用不改变本轮进度' : '本轮未展示';
+    if (item.id === state.current) info = '当前壁纸';
+    if (state.excluded[item.id]) info = '已移除，恢复后才可选用';
+    $('previewInfo').textContent = info;
+    img.hidden = true;
+    $('previewMessage').textContent = '正在读取原图…';
+    img.onload = () => {
+      img.hidden = false;
+      $('previewMessage').textContent = '';
+      select.disabled = false;
+    };
+    img.onerror = () => { $('previewMessage').textContent = '无法显示原图，请刷新目录后重试'; };
+    img.src = imageURL(item.id);
+  }
+  $('previewBack').onclick = () => { index--; show(); };
+  $('previewForward').onclick = () => { index++; show(); };
+  show();
+  dialog.showModal();
+}
+function details(f, subtitle, list) {
   const group = node('div','details');
   const name = node('button','name',f.name);
   name.title = f.name;
-  name.disabled = !files.some(a => a.id === f.id);
-  name.onclick = () => preview(f);
+  name.disabled = !fileIDs.has(f.id);
+  name.onclick = () => preview(f,list);
   group.append(name,node('small','',subtitle));
   return group;
 }
@@ -176,6 +217,7 @@ function gallery() {
     if (!f.name.toLowerCase().includes(query)) return false;
     if (filter === 'out') return state.excluded[f.id];
     if (state.excluded[f.id]) return false;
+    if (filter === 'seen') return state.seen[f.id];
     if (filter === 'fresh') return !state.seen[f.id];
     return filter !== 'uploaded' || f.uploaded;
   });
@@ -192,12 +234,12 @@ function gallery() {
     const seen = state.seen[f.id];
     const status = out ? '已移除' : state.current === f.id ? '当前' : seen ? '已展示' : '未展示';
     const actions = node('div','actions');
-    if (!out && !seen) actions.append(actionButton('设为今日',() => change('select',{id:f.id})));
+    if (canSelect(f)) actions.append(selectButton(f));
     actions.append(out ? actionButton('恢复',() => change('restore',{id:f.id})) : removeButton(f));
     if (f.uploaded) actions.append(actionButton('移至回收站',() => {
       if (confirm('将这张上传的原图移到数据卷回收站？')) change('trash',{id:f.id});
     }));
-    row.append(details(f,f.uploaded?'后台上传':'只读目录'),node('span','pill',status),actions);
+    row.append(details(f,f.uploaded?'后台上传':'只读目录',found),node('span','pill',status),actions);
     $('items').append(row);
   }
 }
@@ -209,16 +251,30 @@ function actionButton(label, onClick, cls = '') {
 function removeButton(f) {
   return actionButton('移除',() => askRemove(f),'danger');
 }
+function selectButton(f) {
+  return actionButton('设为今日',() => change('select',{id:f.id}),'select');
+}
 function historyList() {
+  const query = $('historySearch').value.trim().toLowerCase();
+  const matches = (state.history || []).map((entry, index) => ({
+    ...entry, latest:index === 0, stamp:clock(entry.when,true).replaceAll('/','-')
+  })).filter(entry => entry.picture.name.toLowerCase().includes(query) ||
+    entry.stamp.includes(query.replaceAll('/','-')));
+  const available = matches.map(entry => entry.picture).filter(f => fileIDs.has(f.id) && !state.excluded[f.id]);
+  $('historyCount').textContent = matches.length
+    ? (query ? '找到 ' + matches.length + ' 条记录' : '最近 ' + matches.length + ' 次切换') + ' · 点击文件名可逐张预览'
+    : query ? '没有匹配的记录，可在图库中查找更早的壁纸。' : '还没有轮播记录。';
   $('records').replaceChildren();
-  for (const entry of state.history || []) {
+  for (const entry of matches) {
     const row = node('div','row');
     const f = entry.picture;
-    row.append(details(f,clock(entry.when)),node('span','pill',entry.reason));
-    if (state.excluded[f.id]) row.append(node('small','','已移除'));
-    else if (f.id !== state.current && files.some(item => item.id === f.id)) {
+    row.append(details(f,entry.stamp,state.excluded[f.id] ? [f] : available),node('span','pill',entry.reason));
+    if (!fileIDs.has(f.id)) row.append(node('small','','文件已移走'));
+    else if (state.excluded[f.id]) row.append(node('small','','已移除'));
+    else if (entry.latest && f.id === state.current) row.append(node('small','','当前壁纸'));
+    else if (canSelect(f)) {
       const actions = node('div','actions');
-      actions.append(removeButton(f));
+      actions.append(selectButton(f),removeButton(f));
       row.append(actions);
     }
     $('records').append(row);
@@ -228,6 +284,10 @@ function change(action,payload={},revision=state.revision) {
   act(async () => {
     await request(action === 'next' ? '/api/daily/next' : '/api/manage/'+action, {...payload,revision});
     await load();
+    if (action === 'select') {
+      location.hash = 'today';
+      window.scrollTo(0,0);
+    }
     message(({schedule:'切换时间已保存',reset:'已开始新一轮',next:'今日壁纸已更换',select:'已设为今日壁纸',
       exclude:'已移除，以后不再轮播',restore:'已恢复到图库'})[action] || '图库已更新');
   });
@@ -240,7 +300,15 @@ async function copy(path) {
 }
 $('manual').onclose = () => $('address').value = '';
 $('done').onclick = () => $('manual').close();
-$('viewer').onclose = () => $('full').removeAttribute('src');
+$('viewer').onkeydown = e => {
+  if (e.key === 'ArrowLeft') $('previewBack').click();
+  if (e.key === 'ArrowRight') $('previewForward').click();
+};
+$('viewer').onclose = () => {
+  $('full').onload = $('full').onerror = null;
+  $('full').removeAttribute('src');
+  $('previewBack').onclick = $('previewForward').onclick = $('usePreview').onclick = null;
+};
 $('close').onclick = () => $('viewer').close();
 $('stage').onclick = () => preview(current);
 $('copy').onclick = () => copy('/api/daily/image');
@@ -252,6 +320,13 @@ $('schedule').onsubmit = e => {
   change('schedule',{at:$('at').value,days:Number($('days').value)});
 };
 $('search').oninput = $('filter').onchange = () => { page = 1; gallery(); };
+$('historySearch').oninput = historyList;
+$('browseSeen').onclick = () => {
+  page = 1;
+  $('search').value = '';
+  $('filter').value = 'seen';
+  location.hash = 'gallery';
+};
 $('prev').onclick = () => { page--; gallery(); window.scrollTo(0,0); };
 $('more').onclick = () => { page++; gallery(); window.scrollTo(0,0); };
 $('refresh').onclick = () => act(async () => { await load(true); message('目录已刷新'); });

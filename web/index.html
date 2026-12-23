@@ -75,7 +75,10 @@
     <section id="gallery" hidden>
       <div class="tools">
         <input type="search" id="search" placeholder="搜索文件名或目录" aria-label="搜索图库">
-        <select id="filter" aria-label="筛选"><option value="all">参与轮播</option><option value="fresh">本轮未展示</option><option value="out">已移除</option><option value="uploaded">后台上传</option></select>
+        <select id="filter" aria-label="筛选">
+          <option value="all">参与轮播</option><option value="seen">本轮已展示</option>
+          <option value="fresh">本轮未展示</option><option value="out">已移除</option><option value="uploaded">后台上传</option>
+        </select>
         <button id="refresh">刷新目录</button>
         <button id="upload" class="primary">＋ 上传原图</button>
         <input hidden type="file" multiple id="picker" accept=".png,.jpg,.jpeg,.avif,.webp,.gif,.bmp">
@@ -84,7 +87,14 @@
       <div id="items" class="card list"></div>
       <div class="pager"><button id="prev">上一页</button><span id="page"></span><button id="more">下一页</button></div>
     </section>
-    <section id="history" hidden><p>最近 50 次切换，按服务端时区显示。</p><div id="records" class="card list"></div></section>
+    <section id="history" hidden>
+      <div class="tools">
+        <input type="search" id="historySearch" placeholder="搜索文件名或日期，如 12-16" aria-label="搜索轮播记录">
+        <button id="browseSeen">查看本轮已展示</button>
+      </div>
+      <p id="historyCount"></p>
+      <div id="records" class="card list"></div>
+    </section>
     <section id="settings" hidden>
       <form id="schedule" class="card body">
         <h2>自动切换</h2>
@@ -103,7 +113,18 @@
     </section>
   </main>
 </div>
-<dialog id="viewer"><img id="full" alt="原图预览"><div class="row"><strong id="fullName"></strong><button id="close">关闭</button></div></dialog>
+<dialog id="viewer" aria-labelledby="fullName">
+  <div id="frame"><img id="full" alt="原图预览"><span id="previewMessage" role="status"></span></div>
+  <div class="row viewerBar">
+    <div class="details"><strong id="fullName"></strong><small id="previewInfo"></small></div>
+    <div id="browse">
+      <button id="previewBack" aria-label="预览上一张">‹</button>
+      <span id="position" aria-live="polite"></span>
+      <button id="previewForward" aria-label="预览下一张">›</button>
+    </div>
+    <div class="viewerActions"><button id="close">关闭</button><button id="usePreview" class="primary">设为今日</button></div>
+  </div>
+</dialog>
 <dialog id="removeDialog" aria-labelledby="removeTitle" aria-describedby="removeName removeEffect removeHint">
   <h2 id="removeTitle"></h2>
   <p id="removeName"></p>
